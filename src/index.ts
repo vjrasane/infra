@@ -12,7 +12,6 @@ const { values } = parseArgs({
   allowPositionals: false,
   options: {
     host: { type: "string", multiple: true, short: "h", default: [] },
-    tags: { type: "string", multiple: true, short: "t", default: [] },
   },
 });
 
@@ -22,7 +21,7 @@ const filter = (target: Target) => {
   return values.host.includes(target.name);
 };
 
-withContext({ tags: values.tags, filter }, async () => {
+withContext({ filter }, async () => {
   await Promise.all([
     //-------------------
     all.run(addGithubKeys),

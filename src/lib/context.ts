@@ -1,18 +1,18 @@
 import { AsyncLocalStorage } from "async_hooks";
 import { Target } from "./inventory";
 import { currentHost } from "module-runner";
+import { currentStore, withStore } from "./cache/store.ts";
 
 type Context = {
   filter: (target: Target) => boolean;
   handlers: Array<() => Promise<unknown>>;
-  tags: string[];
-  cacheDir?: string;
+  refresh?: boolean;
   cache?: boolean;
 };
 
 const storage = new AsyncLocalStorage<Context>();
 
-const defaultContext: Context = { filter: () => true, tags: [], handlers: [] };
+const defaultContext: Context = { filter: () => true, handlers: [] };
 
 export function currentContext(): Context {
   const ctx = storage.getStore();
@@ -20,11 +20,22 @@ export function currentContext(): Context {
   return defaultContext;
 }
 
-export function registerHandler(fn: () => Promise<unknown>) {
+function registerHandler(fn: () => Promise<unknown>) {
   const ctx = currentContext();
   const host = currentHost();
-  ctx.handlers.push(() => withContext({ tags: [] }, () => host.run(fn)));
+  ctx.handlers.push(() => withContext({ cache: false }, () => host.run(fn)));
 }
+
+interface WithChanged {
+  changed: boolean;
+}
+
+export const register =
+  (fn: () => Promise<unknown>) => (changed?: WithChanged | boolean) => {
+    if (typeof changed === "boolean" && !changed) return;
+    if (typeof changed === "object" && !changed.changed) return;
+    registerHandler(fn);
+  };
 
 interface Handlers {
   run(): Promise<unknown>;

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test, vi } from "vitest";
 import { withContext } from "../context.ts";
-import { CacheStore, withStore } from "./store.ts";
+import { FileCache, Storage, withStore } from "./store.ts";
 import { wrap } from "./wrap.ts";
 
 vi.mock("module-runner", () => {
@@ -50,13 +50,13 @@ const play = <T>(
   ctx: { cache?: boolean },
   fn: () => Promise<T>,
 ): Promise<T> =>
-  withStore(new CacheStore(path.join(dir, "cache.json")), () =>
+  withStore(new Storage([new FileCache(path.join(dir, "cache.json"))]), () =>
     withContext(ctx, fn),
   );
 
 test("same id + same args runs underlying once", async () => {
   const { barrel, calls } = makeBarrel();
-  const w = wrap(barrel) as any;
+  const w = wrap("demo", barrel) as any;
   const dir = await tempDir();
   await play(dir, {}, async () => {
     await w.demo("task", { out: "a" });
@@ -65,19 +65,9 @@ test("same id + same args runs underlying once", async () => {
   expect(calls).toHaveLength(1);
 });
 
-test("same id + different args throws", async () => {
-  const { barrel } = makeBarrel();
-  const w = wrap(barrel) as any;
-  const dir = await tempDir();
-  await play(dir, {}, async () => {
-    await w.demo("task", { out: "a" });
-    await expect(w.demo("task", { out: "b" })).rejects.toThrow(/duplicate id/);
-  });
-});
-
 test("persisted hash replays output with changed:false", async () => {
   const { barrel, calls } = makeBarrel();
-  const w = wrap(barrel) as any;
+  const w = wrap("demo", barrel) as any;
   const dir = await tempDir();
   await play(dir, {}, () => w.demo("task", { out: "a" }));
   const result: any = await play(dir, {}, () => w.demo("task", { out: "a" }));
@@ -88,7 +78,7 @@ test("persisted hash replays output with changed:false", async () => {
 
 test("cache:false runs every time and writes nothing", async () => {
   const { barrel, calls } = makeBarrel();
-  const w = wrap(barrel) as any;
+  const w = wrap("demo", barrel) as any;
   const dir = await tempDir();
   await play(dir, {}, async () => {
     await w.demo("task", { out: "a" }, { cache: false });
@@ -100,7 +90,7 @@ test("cache:false runs every time and writes nothing", async () => {
 
 test("cache:false is not forwarded to the underlying module", async () => {
   const seen: unknown[] = [];
-  const w = wrap({
+  const w = wrap("demo", {
     demo: async (_id: string, _args: unknown, opts?: unknown) => {
       seen.push(opts);
       return { status: "ok" };
@@ -113,7 +103,7 @@ test("cache:false is not forwarded to the underlying module", async () => {
 
 test("context cache:false bypasses like per-call cache:false", async () => {
   const { barrel, calls } = makeBarrel();
-  const w = wrap(barrel) as any;
+  const w = wrap("demo", barrel) as any;
   const dir = await tempDir();
   await play(dir, { cache: false }, async () => {
     await w.demo("task", { out: "a" });
@@ -125,7 +115,7 @@ test("context cache:false bypasses like per-call cache:false", async () => {
 
 test("check:true reads and writes nothing", async () => {
   const { barrel, calls } = makeBarrel();
-  const w = wrap(barrel) as any;
+  const w = wrap("demo", barrel) as any;
   const dir = await tempDir();
   await play(dir, {}, async () => {
     await w.demo("task", { out: "a" }, { check: true });
@@ -137,7 +127,7 @@ test("check:true reads and writes nothing", async () => {
 
 test("failed module is not cached", async () => {
   const { barrel, calls, failOnce } = makeBarrel();
-  const w = wrap(barrel) as any;
+  const w = wrap("demo", barrel) as any;
   const dir = await tempDir();
   await play(dir, {}, async () => {
     failOnce();
@@ -150,7 +140,7 @@ test("failed module is not cached", async () => {
 
 test("passes id to underlying as the task name", async () => {
   const { barrel, calls } = makeBarrel();
-  const w = wrap(barrel) as any;
+  const w = wrap("demo", barrel) as any;
   const dir = await tempDir();
   await play(dir, {}, () => w.demo("my-task", { out: "a" }));
   expect(calls[0].id).toBe("my-task");
@@ -158,7 +148,7 @@ test("passes id to underlying as the task name", async () => {
 
 test("failed or skipped results are not persisted", async () => {
   let count = 0;
-  const w = wrap({
+  const w = wrap("demo", {
     demo: async () => {
       count++;
       return { status: "failed", failed: true, changed: false, skipped: false };
@@ -174,7 +164,7 @@ test("failed or skipped results are not persisted", async () => {
 
 test("cache:true and no opts dedupe together", async () => {
   const { barrel, calls } = makeBarrel();
-  const w = wrap(barrel) as any;
+  const w = wrap("demo", barrel) as any;
   const dir = await tempDir();
   await play(dir, {}, async () => {
     await w.demo("task", { out: "a" });

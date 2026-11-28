@@ -1,21 +1,22 @@
 import { currentHost, facts } from "module-runner";
-import { package_, command, service, shell } from "module-runner/builtin";
 import { authorized_key } from "./ansible/posix/index.ts";
-import { task } from "./lib/task.ts";
+import { register } from "./lib/context.ts";
+import { builtin, posix } from "./lib/cache/index.ts";
 
 const { TAILSCALE_AUTH_KEY } = process.env;
 
-const restartSsh = task([], () =>
-  service({ name: "ssh", state: "restarted" }, { become: true }),
-);
+const restartSsh = () =>
+  builtin.service({ name: "ssh", state: "restarted" }, { become: true });
 
-export const addGithubKeys = task(["ssh", "keys"], async () => {
+export const addGithubKeys = async () => {
   const { ansible_user_id: user } = await facts();
-  await authorized_key("Add SSH keys from GitHub", {
-    key: "https://github.com/vjrasane.keys",
-    user,
-  }).then(restartSsh.register);
-});
+  await posix
+    .authorized_key("Add SSH keys from GitHub", {
+      key: "https://github.com/vjrasane.keys",
+      user,
+    })
+    .then(register(restartSsh));
+};
 //
 // const setupTailscale = async () => {
 //   await package_({ name: "jq", state: "present" }, { become: true });

@@ -1,16 +1,9 @@
-import {
-  apt,
-  group,
-  lineinfile,
-  service,
-  shell,
-  user,
-} from "module-runner/builtin";
-import { createFiles, dir } from "../lib/files";
-import { task } from "../lib/task";
+import { createThings, dir } from "../lib/files";
 import { homelabResticRepo, setupResticBackup } from "../restic";
 import { decryptSecrets } from "../secrets";
 import encrypted from "./secrets.json";
+import { register } from "../lib/context";
+import { builtin } from "../lib/cache";
 
 const shareName = "karkkishare";
 const shareUser = "smbshare";
@@ -48,32 +41,45 @@ const dropinFile = sambaConfDir.file(`${shareName}.conf`, dropinContent, {
   become: true,
 });
 
-const reload = task([], async () => {
-  await service(
+const reload = async () => {
+  await builtin.service(
     "Reload smbd",
     { name: "smbd", state: "reloaded" },
     { become: true },
   );
-});
+};
 
-const deps = task(["samba"], async () => {
-  await apt("Install samba", { name: ["samba"] });
-});
+const deps = async () => {
+  await builtin.apt("Install samba", { name: ["samba"] });
+};
 
-const directories = task(["samba"], async () => {
-  await createFiles(shareDir, mediaDir, musicDir, sambaConfDir);
-});
+const directories = async () => {
+  await createThings(shareDir, mediaDir, musicDir, sambaConfDir);
+};
 
-const auth = task(["samba"], async () => {
+const permissions = async () => {
+  await directories();
+  await builtin.shell(
+    "Reconcile share ownership and perms",
+    {
+      cmd: `chown -R ${shareUser}:${shareGroup} ${shareDir.path}
+find ${shareDir.path} -type d ! -perm 2775 -exec chmod 2775 {} +
+find ${shareDir.path} -type f ! -perm 0664 -exec chmod 0664 {} +`,
+    },
+    { become: true },
+  );
+};
+
+const auth = async () => {
   await deps();
   const { SMB_PASSWORD } = await sambaSecrets();
 
-  await group(
+  await builtin.group(
     "Create share group",
     { name: shareGroup, gid: shareGid },
     { become: true },
   );
-  await user(
+  await builtin.user(
     "Create samba user",
     {
       name: shareUser,
@@ -86,41 +92,44 @@ const auth = task(["samba"], async () => {
     { become: true },
   );
 
-  await shell(
+  await builtin.shell(
     "Set samba password",
     {
       cmd: `printf '%s\\n%s\\n' "$SMB_PASSWORD" "$SMB_PASSWORD" | smbpasswd -s -a ${shareUser}`,
     },
     { become: true, env: { SMB_PASSWORD }, noLog: true },
   );
-});
+};
 
-const setup = task(["samba"], async () => {
+const setup = async () => {
   await deps();
   await directories();
 
-  await dropinFile.create().then(reload.register);
+  await dropinFile.create().then(register(reload));
 
-  await lineinfile(
-    "Include samba dropins",
-    {
-      path: "/etc/samba/smb.conf",
-      line: `   include = ${dropinFile.path}`,
-      insertafter: "^\\[global\\]",
-    },
-    { become: true },
-  ).then(reload.register);
-});
+  await builtin
+    .lineinfile(
+      "Include samba dropins",
+      {
+        path: "/etc/samba/smb.conf",
+        line: `   include = ${dropinFile.path}`,
+        insertafter: "^\\[global\\]",
+      },
+      { become: true },
+    )
+    .then(register(reload));
+};
 
-const backup = task(["restic", "samba"], async () => {
+const backup = async () => {
   await setupResticBackup("samba", [shareDir.path], await homelabResticRepo(), {
     hour: "4",
   });
-});
+};
 
 export const samba = async () => {
   await deps();
   await auth();
   await setup();
+  await permissions();
   await backup();
 };

@@ -1,6 +1,5 @@
 import { facts } from "module-runner";
 import path from "path";
-import { CronOpts } from "./cronjob";
 import { kebabCase } from "lodash";
 import { builtin } from "./cache";
 import { toEnvFile } from "./utils";
@@ -191,6 +190,18 @@ class Script implements Createable {
     return new CronJob(name, this, opts);
   };
 }
+
+type CronSchedule = {
+  minute?: string;
+  hour?: string;
+  dayOfWeek?: string;
+  dayOfMonth?: string;
+  month?: string;
+};
+
+type CronOpts = {
+  env?: Record<string, string>;
+} & CronSchedule;
 
 class CronJob implements Createable {
   constructor(

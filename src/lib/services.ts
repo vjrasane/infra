@@ -1,4 +1,4 @@
-import { docker_compose_v2, docker_network } from "../community/docker";
+import { docker } from "../lib/cache";
 
 interface ServiceOpts {
   services?: string[];
@@ -14,13 +14,13 @@ export const startService = async (
   const { services, networks = [], pull = "missing" } = opts;
   await Promise.all(
     networks.map((network) =>
-      docker_network(`Create ${network} network for service ${name}`, {
+      docker.docker_network(`Create ${network} network for service ${name}`, {
         name: network,
       }),
     ),
   );
 
-  await docker_compose_v2("Start " + name, {
+  await docker.docker_compose_v2("Start " + name, {
     project_name: name,
     project_src: path,
     services: services ?? [name],

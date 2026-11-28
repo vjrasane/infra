@@ -34,5 +34,5 @@ export const setupCloudflareDDNS = async (
     dnsChanged = dnsChanged || changed;
   }
 
-  return { dnsChanged };
+  return { changed: dnsChanged };
 };

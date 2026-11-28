@@ -1,4 +1,3 @@
-import { setupCronjob } from "../lib/cronjob";
 import { file, commonPerms as perms } from "../lib/files";
 import { decryptSecrets } from "../secrets";
 import scriptContent from "./restic-backup.sh";

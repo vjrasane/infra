@@ -4,142 +4,84 @@ import {
   ModuleExecOpts,
   ModuleResult,
 } from "module-runner";
-import { currentContext } from "../context.ts";
 import { hashCall } from "./canonical.ts";
 import { currentStore } from "./store.ts";
-
-type Wrapped<M> = M extends {
-  (name: string, args: infer A, opts?: infer O): infer R;
-}
-  ? (id: string, args: A, opts?: O & { cache?: boolean }) => R
-  : never;
-
-// interface Underlying<TArgs, TOut> {
-//  (args: TArgs, opts?: ModuleExecOpts): Promise<ModuleResult<TOut>>
-//  (name: string, args:  TArgs, opts?: ModuleExecOpts): Promise<ModuleResult<TOut>>
-// }
-//
-// const inRun = new Map<
-//   symbol,
-//   Map<string, { hash: string; promise: Promise<unknown> }>
-// >();
-//
-// export const __resetInRun = (): void => {
-//   inRun.clear();
-// };
-
-const replay = (output: unknown): unknown => ({
-  ...(output as object),
-  changed: false,
-  failed: false,
-  skipped: false,
-  status: "ok",
-});
-
-const runPersisted = async (
-  fn: Underlying,
-  host: string,
-  id: string,
-  hash: string,
-  args: unknown,
-  opts: unknown,
-): Promise<unknown> => {
-  const stored = await currentStore().get(host, id);
-  if (stored?.hash === hash) return replay(stored.output);
-  const result = await fn(id, args, opts);
-  const { failed, skipped } = result as { failed?: boolean; skipped?: boolean };
-  if (!failed && !skipped) {
-    await currentStore().set(host, id, { hash, output: result });
-  }
-  return result;
-};
-
-const wrapOne = <TArgs, TOut>(fn: ModuleFn<>) =>
-  async (id: string, args: unknown, opts?: CacheOpts): Promise<unknown> => {
-    const { cache, ...forwarded } = opts ?? {};
-    const forwardedOpts =
-      Object.keys(forwarded).length === 0 ? undefined : forwarded;
-    if (cache === false || currentContext().noCache || opts?.check === true) {
-      return fn(id, args, forwardedOpts);
-    }
-    const host = currentHost();
-    const hash = hashCall(args, forwardedOpts);
-    const hostRuns = inRun.get(host.id) ?? new Map();
-    inRun.set(host.id, hostRuns);
-    const existing = hostRuns.get(id);
-    if (existing) {
-      if (existing.hash !== hash) {
-        throw new Error(
-          `duplicate id "${id}" on host "${host.name}" with different arguments`,
-        );
-      }
-      return existing.promise;
-    }
-    const promise = runPersisted(fn, host.name, id, hash, args, forwardedOpts);
-    hostRuns.set(id, { hash, promise });
-    return promise;
-  };
+import { currentContext } from "../context.ts";
 
 interface CacheOpts {
   cache?: boolean;
+  refresh?: boolean;
 }
 
-type WrappedModuleOpts = ModuleExecOpts & CacheOpts;
+type CachedModuleOpts = ModuleExecOpts & CacheOpts;
 
-class WrappedModule<TArgs, TOut> {
-  constructor(private readonly moduleFn: ModuleFn<TArgs, TOut>) {}
-
-  run = async (
-    name: string,
-    args: TArgs,
-    opts: WrappedModuleOpts = {},
-  ): Promise<ModuleResult<TOut>> => {
-    const { cache, ...forwarded } = opts;
-    if (!this.isCacheEnabled(cache)) {
-      return this.moduleFn(id, args, forwarded);
+export type CachedModuleFn<TArgs, TReturn> = {} extends TArgs
+  ? {
+      (args?: TArgs, opts?: CachedModuleOpts): Promise<ModuleResult<TReturn>>;
+      (
+        name: string,
+        args?: TArgs,
+        opts?: CachedModuleOpts,
+      ): Promise<ModuleResult<TReturn>>;
     }
+  : {
+      (args: TArgs, opts?: CachedModuleOpts): Promise<ModuleResult<TReturn>>;
+      (
+        name: string,
+        args: TArgs,
+        opts?: CachedModuleOpts,
+      ): Promise<ModuleResult<TReturn>>;
+    };
 
-    const hash = hashCall(args, opts);
+type Cached<T> =
+  T extends ModuleFn<infer TArgs, infer TOut> ? CachedModuleFn<TArgs, TOut> : T;
+
+const wrapOne = <TArgs, TOut>(
+  id: string,
+  fn: ModuleFn<TArgs, TOut>,
+): CachedModuleFn<TArgs, TOut> => {
+  const cached = async (...params: any[]) => {
+    const [a, b, c] = params;
+    const named = typeof a === "string";
+    const name = named ? a : undefined;
+    const args = (named ? b : a) as TArgs | undefined;
+    const opts = (named ? c : b) as CachedModuleOpts | undefined;
+
+    const ctx = currentContext();
+    const { cache, refresh, ...forwarded } = opts ?? {};
+    const isCached = cache !== false && ctx.cache !== false;
+    const isRefreshed = !!refresh || !!ctx.refresh;
+
+    const forwardedOpts =
+      Object.keys(forwarded).length === 0 ? undefined : forwarded;
+
+    const callFn = () =>
+      named
+        ? fn(name as string, args as TArgs, forwardedOpts)
+        : fn(args as TArgs, forwardedOpts);
+
+    const hash = hashCall(id, args, forwardedOpts);
     const host = currentHost();
-    const result = await currentStore().run(host,  hash, () =>
-      this.moduleFn(id, args, opts),
-    );
-    return result.output;
+    const result = await currentStore().run(host, hash, callFn, {
+      cache: isCached,
+      refresh: isRefreshed,
+    });
+    return result;
   };
-  //
-  // private getCached(args: TArgs, opts: ModuleExecOpts) {
-  //   const host = currentHost();
-  //   const hash = hashCall(args, opts);
-  //   const hostRuns = inRun.get(host.id) ?? new Map();
-  //   inRun.set(host.id, hostRuns);
-  //   const existing = hostRuns.get(id);
-  //   if (existing) {
-  //     if (existing.hash !== hash) {
-  //       throw new Error(
-  //         `duplicate id "${id}" on host "${host.name}" with different arguments`,
-  //       );
-  //     }
-  //     return existing.promise;
-  //   }
-  //   const promise = runPersisted(fn, host.name, id, hash, args, forwardedOpts);
-  //   hostRuns.set(id, { hash, promise });
-  //   return promise;
-  // }
 
-  private isCacheEnabled(cached?: boolean) {
-    if (cached === false) return false;
-    if (currentContext().cache === false) return false;
-    return true;
-  }
-}
+  return cached as CachedModuleFn<TArgs, TOut>;
+};
 
 export function wrap<B extends Record<string, unknown>>(
+  collection: string,
   barrel: B,
-): { [K in keyof B]: Wrapped<B[K]> } {
+): { [K in keyof B]: Cached<B[K]> } {
   return Object.fromEntries(
     Object.entries(barrel).map(([key, value]) => [
       key,
-      typeof value === "function" ? wrapOne(value as Underlying) : value,
+      typeof value === "function"
+        ? wrapOne(`${collection}.${key}`, value as ModuleFn<unknown, unknown>)
+        : value,
     ]),
-  ) as { [K in keyof B]: Wrapped<B[K]> };
+  ) as { [K in keyof B]: Cached<B[K]> };
 }

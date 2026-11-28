@@ -16,5 +16,5 @@ const normalize = (value: unknown): unknown => {
 export const canonical = (value: unknown): string =>
   JSON.stringify(normalize(value));
 
-export const hashCall = (args: unknown, opts: unknown): string =>
-  createHash("sha256").update(canonical({ args, opts })).digest("hex");
+export const hashCall = (id: string, args: unknown, opts: unknown): string =>
+  createHash("sha256").update(canonical({ id, args, opts })).digest("hex");

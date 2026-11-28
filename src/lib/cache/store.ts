@@ -1,144 +1,189 @@
 import { AsyncLocalStorage } from "async_hooks";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { currentContext } from "../context.ts";
+
 import { HostRef, ModuleResult } from "module-runner";
 
-export type CacheHit<TOut> = { hit: boolean; result: ModuleResult<TOut> };
+type CacheJsonData<T> = Record<string, Record<string, T>>;
 
-type CacheData = Record<string, Record<string, ModuleResult<unknown>>>;
+class CacheData<T> {
+  private _data: Map<string, Map<string, T>> = new Map();
 
-type Inflight<TOut> = Promise<CacheHit<TOut>>;
+  constructor(data: CacheJsonData<T> = {}) {
+    for (const [host, hostData] of Object.entries(data)) {
+      for (const [hash, modData] of Object.entries(hostData)) {
+        this.getHostRuns(host).set(hash, modData);
+      }
+    }
+  }
 
-const CACHE_FILE = "cache.json";
+  get data(): CacheJsonData<T> {
+    return Object.fromEntries(
+      Array.from(this._data, ([h, v]) => [h, Object.fromEntries(v)]),
+    );
+  }
+
+  protected getHostRuns = (host: string): Map<string, T> => {
+    if (!this._data.has(host)) {
+      this._data.set(host, new Map());
+    }
+    return this._data.get(host)!;
+  };
+
+  get = (host: HostRef, hash: string): T | undefined => {
+    return this.getHostRuns(host.name).get(hash);
+  };
+
+  set = (host: HostRef, hash: string, entry: T): void => {
+    this.getHostRuns(host.name).set(hash, entry);
+  };
+}
+
+interface CacheBackend {
+  get: (
+    host: HostRef,
+    hash: string,
+  ) => Promise<ModuleResult<unknown> | undefined>;
+  set: <TOut>(
+    host: HostRef,
+    hash: string,
+    entry: ModuleResult<TOut>,
+  ) => Promise<void>;
+}
 
 let tmpSeq = 0;
 
-export class CacheStore {
-  private data: CacheData = {};
-  private loading?: Promise<CacheData>;
+export class FileCache implements CacheBackend {
+  private _data?: Promise<CacheData<ModuleResult<unknown>>>;
   private flushing: Promise<void> = Promise.resolve();
-  private inflight = new Map<symbol, Map<string, Inflight<unknown>>>();
 
-  constructor(private readonly file: string) {}
+  constructor(public readonly file: string) {}
 
-  private load = (): Promise<CacheData> => {
-    if (!this.loading) {
-      this.loading = this.loadFile();
+  get stored(): Promise<CacheData<ModuleResult<unknown>>> {
+    if (!this._data) {
+      this._data = this.load();
     }
-    return this.loading;
-  };
+    return this._data;
+  }
 
-  private loadFile = async () => {
+  private load = async () => {
     try {
       const raw = await readFile(this.file, "utf8");
-      this.data = JSON.parse(raw);
-    } catch (error) {
-      this.data = {};
+      const data = JSON.parse(raw) as CacheJsonData<ModuleResult<unknown>>;
+      return new CacheData<ModuleResult<unknown>>(data);
+    } catch {
+      return new CacheData<ModuleResult<unknown>>();
     }
-    return this.data;
   };
 
   get = async (
-    host: string,
-    id: string,
+    host: HostRef,
+    hash: string,
   ): Promise<ModuleResult<unknown> | undefined> => {
-    const data = await this.load();
-    return data[host]?.[id];
+    const cache = await this.stored;
+    return cache.get(host, hash);
   };
 
-  set = async (
-    host: string,
-    id: string,
-    entry: ModuleResult<any>,
+  set = async <TOut>(
+    host: HostRef,
+    hash: string,
+    entry: ModuleResult<TOut>,
   ): Promise<void> => {
-    await this.load();
-    (this.data[host] ??= {})[id] = entry;
+    const cache = await this.stored;
+    cache.set(host, hash, entry);
     await this.flush();
   };
 
   private flush = (): Promise<void> => {
-    this.flushing = this.flushing
-      .catch(() => {})
-      .then(async () => {
-        await mkdir(path.dirname(this.file), { recursive: true });
-        const tmp = `${this.file}.${process.pid}.${tmpSeq++}.tmp`;
-        await writeFile(tmp, JSON.stringify(this.data, null, 2));
-        await rename(tmp, this.file);
-      });
+    this.flushing = this.flushing.then(this.write);
     return this.flushing;
   };
 
-  private getHostRuns = (host: HostRef): Map<string, Inflight<unknown>> => {
-    if (!this.inflight.has(host.id)) {
-      this.inflight.set(host.id, new Map<string, Inflight<unknown>>());
-    }
-    return this.inflight.get(host.id)!;
+  private write = async (): Promise<void> => {
+    try {
+      const cache = await this.stored;
+      await mkdir(path.dirname(this.file), { recursive: true });
+      const tmp = `${this.file}.${process.pid}.${tmpSeq++}.tmp`;
+      await writeFile(tmp, JSON.stringify(cache.data, null, 2));
+      await rename(tmp, this.file);
+    } catch {}
   };
+}
 
-  private getInflight = (
-    host: HostRef,
-    resourceId: string,
-  ): Inflight<unknown> | undefined => {
-    return this.getHostRuns(host).get(resourceId);
-  };
+type ModuleResultFn<TOut> = () => Promise<ModuleResult<TOut>>;
 
-  private setInflight = (
-    host: HostRef,
-    resourceId: string,
-    inflight: Inflight<any>,
-  ): void => {
-    this.getHostRuns(host).set(resourceId, inflight);
-  };
+const runWithCaches = async <TOut>(
+  caches: CacheBackend[],
+  host: HostRef,
+  hash: string,
+  fn: ModuleResultFn<TOut>,
+  refresh: boolean,
+): Promise<ModuleResult<TOut>> => {
+  const [cache, ...rest] = caches;
+  if (!cache) return fn();
+  if (!refresh) {
+    const hit = await cache.get(host, hash);
+    if (hit)
+      return {
+        ...hit,
+        changed: false,
+        skipped: false,
+        status: "ok",
+      } as ModuleResult<TOut>;
+  }
+  const res = await runWithCaches(rest, host, hash, fn, refresh);
+  if (!res.failed && !res.skipped) await cache.set(host, hash, res);
+  return res;
+};
+
+export class Storage {
+  private memo = new CacheData<{
+    promise: Promise<ModuleResult<unknown>>;
+    refreshed: boolean;
+  }>();
+
+  constructor(private caches: CacheBackend[]) {}
 
   run = <TOut>(
     host: HostRef,
     hash: string,
-    compute: () => Promise<ModuleResult<TOut>>,
-  ): Promise<CacheHit<TOut>> => {
-    const inflight = this.getInflight(host, hash);
-    if (!inflight) {
-      const promise = this.resolve(host.name, hash, compute);
-      this.setInflight(host, hash, promise);
-      return promise;
-    }
-    return inflight;
+    fn: ModuleResultFn<TOut>,
+    opts: {
+      cache?: boolean;
+      refresh?: boolean;
+    } = {},
+  ): Promise<ModuleResult<TOut>> => {
+    const { cache = true, refresh = false } = opts;
+    const memoized = this.getMemoized(host, hash, refresh);
+    if (memoized) return memoized;
+    const caches = cache ? this.caches : [];
+    const promise = runWithCaches(caches, host, hash, fn, refresh);
+    this.memo.set(host, hash, { promise, refreshed: refresh });
+    return promise;
   };
 
-  private resolve = async <TOut>(
-    host: string,
+  private getMemoized = (
+    host: HostRef,
     hash: string,
-    compute: () => Promise<ModuleResult<TOut>>,
-  ): Promise<CacheHit<TOut>> => {
-    const stored = await this.get(host, hash);
-    if (stored) {
-      return { hit: true, result: stored };
-    }
-    const result = await compute();
-    if (!result.failed && !result.skipped) {
-      await this.set(host, hash, { hash, output: result });
-    }
-    return { hit: false, result };
+    refresh: boolean,
+  ): Promise<ModuleResult<unknown>> | undefined => {
+    const memoized = this.memo.get(host, hash);
+    if (!memoized) return;
+    if (memoized.refreshed) return memoized.promise;
+    if (!refresh) return memoized.promise;
+    return;
   };
 }
 
-const storage = new AsyncLocalStorage<CacheStore>();
+const storage = new AsyncLocalStorage<Storage>();
 
-let fallback: { file: string; store: CacheStore } | undefined;
+const defaultCacheFile = path.join(process.cwd(), "cache.json");
 
-const defaultStore = (): CacheStore => {
-  const { cacheDir } = currentContext();
-  const file = path.join(cacheDir ?? process.cwd(), CACHE_FILE);
-  if (fallback?.file !== file) {
-    fallback = { file, store: new CacheStore(file) };
-  }
-  return fallback.store;
-};
+const defaultCache = new Storage([new FileCache(defaultCacheFile)]);
 
-export const currentStore = (): CacheStore =>
-  storage.getStore() ?? defaultStore();
+export const currentStore = (): Storage => storage.getStore() ?? defaultCache;
 
 export const withStore = <T>(
-  store: CacheStore,
+  store: Storage,
   fn: () => Promise<T>,
 ): Promise<T> => storage.run(store, fn);
