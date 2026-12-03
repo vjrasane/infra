@@ -6,4 +6,6 @@ inputs:
         follows: nixpkgs
   nixpkgs:
     url: github:cachix/devenv-nixpkgs/rolling
+  dotfiles:
+    url: github:vjrasane/dotfiles
 allowUnfree: true

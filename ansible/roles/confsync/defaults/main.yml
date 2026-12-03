@@ -1,0 +1,19 @@
+---
+confsync_repo: ""
+confsync_dir: /var/lib/confsync/repo
+confsync_roots_file: /etc/confsync/roots
+confsync_roots:
+  - confsync/common
+  - "confsync/hosts/{{ inventory_hostname }}"
+confsync_branch: main
+confsync_bin: /usr/local/bin/confsync
+confsync_interval: 5min
+confsync_boot_delay: 2min
+confsync_protect_file: /etc/confsync/protect
+confsync_protect: []
+confsync_max_delete: 10
+confsync_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[ansible_architecture] }}"
+confsync_sops_version: "3.12.2"
+confsync_ssh_to_age_version: "1.3.0"
+confsync_gomplate_version: "5.3.1"
+confsync_age_key_file: /var/lib/confsync/age-key

@@ -2,8 +2,52 @@
   pkgs,
   lib,
   config,
+  inputs,
   ...
 }:
+let
+  dfKeys = inputs.dotfiles.keys;
+
+  toAge =
+    k:
+    builtins.readFile (
+      pkgs.runCommand "ssh-to-age" { nativeBuildInputs = [ pkgs.ssh-to-age ]; } ''
+        echo "${k}" | ssh-to-age | tr -d '\n' > $out
+      ''
+    );
+
+  personalAge = map toAge (builtins.filter (lib.hasPrefix "ssh-ed25519 ") dfKeys.encryptionKeys) ++ [
+    dfKeys.age
+  ];
+
+  hostKeys = {
+  };
+
+  hostNames = builtins.attrNames hostKeys;
+  hostAge = builtins.mapAttrs (_: toAge) hostKeys;
+
+  recipients = extra: lib.concatStringsSep "," (personalAge ++ extra);
+
+  sopsConfig = pkgs.writeText "sops.yaml" (
+    builtins.toJSON {
+      creation_rules =
+        map (h: {
+          path_regex = "^confsync/hosts/${h}/";
+          age = recipients [ hostAge.${h} ];
+        }) hostNames
+        ++ [
+          {
+            path_regex = "^confsync/common/";
+            age = recipients (builtins.attrValues hostAge);
+          }
+          {
+            path_regex = ".*";
+            age = recipients (builtins.attrValues hostAge);
+          }
+        ];
+    }
+  );
+in
 {
   # Disable helm plugins to avoid warnings polluting cdk8s helm template output
   env = {
@@ -57,6 +101,7 @@
   };
 
   enterShell = ''
+    install -m 0644 ${sopsConfig} .sops.yaml
     set -a
     source <(sops -d --output-type dotenv secrets.env)
     set +a

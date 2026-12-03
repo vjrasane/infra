@@ -6,3 +6,6 @@ hooks:
 
 deploy *ARGS:
     npm run deploy -- {{ARGS}}
+
+confsync limit="all" *ARGS:
+    cd ansible && ansible-playbook confsync.yml --limit {{limit}} {{ARGS}}

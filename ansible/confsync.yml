@@ -1,0 +1,8 @@
+---
+- name: Confsync
+  hosts: all
+  become: true
+  vars:
+    confsync_repo: https://github.com/vjrasane/infra.git
+  roles:
+    - confsync
