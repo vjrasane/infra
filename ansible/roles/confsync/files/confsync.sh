@@ -20,9 +20,11 @@ else
 	git clone --quiet --depth 1 --branch "$BRANCH" "$REPO" "$DIR"
 fi
 
-new="$(mktemp)"
-old="$(mktemp)"
-prune="$(mktemp)"
+TMP="$(dirname "$SRC")"
+mkdir -p "$TMP"
+new="$(mktemp -p "$TMP")"
+old="$(mktemp -p "$TMP")"
+prune="$(mktemp -p "$TMP")"
 trap 'rm -rf "$SRC"; rm -f "$new" "$old" "$prune"' EXIT
 
 rm -rf "$SRC"
@@ -74,7 +76,7 @@ systemctl daemon-reload
 echo "confsync: sysusers"
 systemd-sysusers
 echo "confsync: tmpfiles"
-systemd-tmpfiles --create --remove
+systemd-tmpfiles --create
 
 protected() {
 	[ -f "$PROTECT" ] || return 1

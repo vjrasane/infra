@@ -21,6 +21,9 @@ let
   ];
 
   hostKeys = {
+    ocivm-a1 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJyyCQt6ZpzHUhZUDTdfcAnwu4EC6rg0/olswFvWrec4";
+    ocivm-e2 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPJuxn5GJIhRlyfTBQbdo3YEZaknxqvW2kaGXQgvPm78";
+    rpi5-01 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBZmE22JDrfIGZo4I80ZNMmZlsGNqgTWSNJgozshos3E";
   };
 
   hostNames = builtins.attrNames hostKeys;
