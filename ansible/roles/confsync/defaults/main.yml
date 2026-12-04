@@ -7,7 +7,7 @@ confsync_roots:
   - "confsync/hosts/{{ inventory_hostname }}"
 confsync_branch: main
 confsync_bin: /usr/local/bin/confsync
-confsync_interval: 5min
+confsync_interval: 60min
 confsync_boot_delay: 2min
 confsync_protect_file: /etc/confsync/protect
 confsync_protect: []

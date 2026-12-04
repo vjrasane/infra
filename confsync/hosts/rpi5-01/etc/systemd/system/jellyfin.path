@@ -1,0 +1,9 @@
+[Unit]
+Description=watch jellyfin compose
+
+[Path]
+PathChanged=/opt/jellyfin/compose.yaml
+Unit=jellyfin.service
+
+[Install]
+WantedBy=multi-user.target

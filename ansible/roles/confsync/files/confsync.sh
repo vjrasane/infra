@@ -69,6 +69,8 @@ mv -f "$MANIFEST.tmp" "$MANIFEST"
 echo "confsync: applying"
 rsync -rlc --chmod=D0700,F0600 "$STAGE/" /
 
+echo "confsync: daemon-reload"
+systemctl daemon-reload
 echo "confsync: sysusers"
 systemd-sysusers
 echo "confsync: tmpfiles"
