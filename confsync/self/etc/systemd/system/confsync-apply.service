@@ -1,0 +1,11 @@
+[Unit]
+Description=confsync apply
+After=confsync-pull.service
+Requires=confsync-pull.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /usr/local/bin/confsync-apply
+
+[Install]
+WantedBy=confsync-pull.service

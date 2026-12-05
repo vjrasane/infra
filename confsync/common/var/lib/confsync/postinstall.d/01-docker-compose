@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+enabled=$(systemctl list-unit-files --state=enabled 'stack-*' -o json | jq -r '.[].unit_file')
+active=$(systemctl list-units --state=active 'stack-*' -o json | jq -r '.[].unit')
+for u in $(printf '%s\n%s\n' "$enabled" "$active" | sort -u); do
+  en=0 ac=0
+  systemctl is-enabled --quiet "$u" && en=1
+  systemctl is-active --quiet "$u" && ac=1
+  ((en == ac)) && continue
+  ((en)) && systemctl start "$u" || systemctl stop "$u"
+done

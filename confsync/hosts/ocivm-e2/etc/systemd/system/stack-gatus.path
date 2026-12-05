@@ -1,0 +1,9 @@
+[Unit]
+Description=watch gatus compose
+
+[Path]
+PathChanged=/opt/gatus/compose.yaml
+Unit=stack-gatus.service
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,16 @@
+[Unit]
+Description=confsync-postinstall
+After=confsync-apply.service
+After=confsync-pull.service
+After=confsync-provision.service
+After=docker.service
+Requires=confsync-apply.service confsync-pull.service confsync-provision.service docker.service
+ConditionPathExists=/run/confsync/changed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/run-parts /var/lib/confsync/postinstall.d
+ExecStartPost=/bin/rm -f /run/confsync/changed
+
+[Install]
+WantedBy=confsync-apply.service

@@ -3,7 +3,7 @@ Description=watch immich compose
 
 [Path]
 PathChanged=/opt/immich/compose.yaml
-Unit=immich.service
+Unit=stack-immich.service
 
 [Install]
 WantedBy=multi-user.target

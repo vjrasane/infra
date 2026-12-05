@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DIR="${CONFSYNC_DIR:?set CONFSYNC_DIR}"
+REPO="${CONFSYNC_REPO:?set CONFSYNC_REPO}"
+BRANCH="${CONFSYNC_BRANCH:-main}"
+
+mkdir -p "$(dirname "$DIR")"
+
+if [ -d "$DIR/.git" ]; then
+	git -C "$DIR" fetch --quiet --depth 1 origin "$BRANCH"
+	git -C "$DIR" reset --quiet --hard "origin/$BRANCH"
+else
+	git clone --quiet --depth 1 --branch "$BRANCH" "$REPO" "$DIR"
+fi
