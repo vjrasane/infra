@@ -121,7 +121,10 @@ in
   git-hooks.hooks = {
     nixfmt.enable = true;
     check-shebang-scripts-are-executable.enable = true;
-    check-symlinks.enable = true;
+    check-symlinks = {
+      enable = true;
+      excludes = [ "/multi-user\\.target\\.wants/stack-" ];
+    };
     check-yaml.enable = true;
     ripsecrets.enable = true;
     shellcheck.enable = true;
