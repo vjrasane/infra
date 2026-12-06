@@ -3,7 +3,6 @@
   ansible.builtin.assert:
     that:
       - confsync_repo | length > 0
-      - confsync_dir | length > 0
 
 - name: Install dependencies
   become: true
@@ -11,7 +10,6 @@
     name:
       - git
       - rsync
-      - gettext-base
     state: present
 
 - name: Install sops
@@ -41,35 +39,14 @@
     owner: root
     group: root
 
-- name: Create confsync state directory
+- name: Clone confsync repo
   become: true
-  ansible.builtin.file:
-    path: "{{ confsync_age_key_file | dirname }}"
-    state: directory
-    mode: "0700"
-
-- name: Derive host age key from SSH host key
-  become: true
-  ansible.builtin.shell: ssh-to-age -private-key -i /etc/ssh/ssh_host_ed25519_key > {{ confsync_age_key_file }}
-  args:
-    creates: "{{ confsync_age_key_file }}"
-
-- name: Secure host age key
-  become: true
-  ansible.builtin.file:
-    path: "{{ confsync_age_key_file }}"
-    mode: "0600"
-    owner: root
-    group: root
-
-- name: Install confsync script
-  become: true
-  ansible.builtin.copy:
-    src: confsync.sh
-    dest: "{{ confsync_bin }}"
-    mode: "0755"
-    owner: root
-    group: root
+  ansible.builtin.git:
+    repo: "{{ confsync_repo }}"
+    dest: "{{ confsync_dir }}"
+    version: "{{ confsync_branch }}"
+    depth: 1
+    force: true
 
 - name: Create confsync config directory
   become: true
@@ -85,61 +62,40 @@
     content: "{{ confsync_roots | join('\n') }}\n"
     mode: "0644"
 
-- name: Write confsync protect list
+- name: Write confsync env
   become: true
   ansible.builtin.copy:
-    dest: "{{ confsync_protect_file }}"
-    content: "{{ confsync_protect | join('\n') }}\n"
-    mode: "0644"
-
-- name: Install confsync service
-  become: true
-  ansible.builtin.copy:
-    dest: /etc/systemd/system/confsync.service
-    mode: "0644"
+    dest: /etc/confsync/env
+    mode: "0600"
+    owner: root
+    group: root
     content: |
-      [Unit]
-      Description=confsync reconcile
-      After=network-online.target
-      Wants=network-online.target
+      CONFSYNC_REPO={{ confsync_repo }}
+      CONFSYNC_DIR={{ confsync_dir }}
+      CONFSYNC_BRANCH={{ confsync_branch }}
+      CONFSYNC_ROOTS={{ confsync_roots_file }}
+      CONFSYNC_PROTECT={{ confsync_protect_file }}
+      CONFSYNC_MAX_DELETE={{ confsync_max_delete }}
 
-      [Service]
-      Type=oneshot
-      Environment=CONFSYNC_REPO={{ confsync_repo }}
-      Environment=CONFSYNC_DIR={{ confsync_dir }}
-      Environment=CONFSYNC_BRANCH={{ confsync_branch }}
-      Environment=CONFSYNC_ROOTS={{ confsync_roots_file }}
-      Environment=CONFSYNC_PROTECT={{ confsync_protect_file }}
-      Environment=CONFSYNC_MAX_DELETE={{ confsync_max_delete }}
-      Environment=SOPS_AGE_KEY_FILE={{ confsync_age_key_file }}
-      ExecStart={{ confsync_bin }}
-
-- name: Install confsync timer
+- name: Bootstrap self root onto host
   become: true
-  ansible.builtin.copy:
-    dest: /etc/systemd/system/confsync.timer
-    mode: "0644"
-    content: |
-      [Unit]
-      Description=confsync periodic reconcile
+  ansible.builtin.command:
+    cmd: rsync -rlc --chmod=D0700,F0600 {{ confsync_dir }}/confsync/self/ /
+  changed_when: true
 
-      [Timer]
-      OnBootSec={{ confsync_boot_delay }}
-      OnUnitActiveSec={{ confsync_interval }}
-      Persistent=true
+- name: Reload systemd
+  become: true
+  ansible.builtin.systemd_service:
+    daemon_reload: true
 
-      [Install]
-      WantedBy=timers.target
+- name: Run confsync apply
+  become: true
+  ansible.builtin.command: systemctl start --no-block confsync-apply.service  # noqa: command-instead-of-module
+  changed_when: false
 
 - name: Enable confsync timer
   become: true
   ansible.builtin.systemd_service:
-    name: confsync.timer
+    name: confsync-pull.timer
     enabled: true
     state: started
-    daemon_reload: true
-
-- name: Trigger confsync run
-  become: true
-  ansible.builtin.command: systemctl start --no-block confsync.service  # noqa: command-instead-of-module
-  changed_when: false

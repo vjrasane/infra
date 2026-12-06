@@ -5,6 +5,7 @@ Requires=confsync-pull.service
 
 [Service]
 Type=oneshot
+EnvironmentFile=-/etc/confsync/env
 ExecStart=/bin/bash /usr/local/bin/confsync-apply
 
 [Install]

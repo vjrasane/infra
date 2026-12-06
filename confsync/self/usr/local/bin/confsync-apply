@@ -29,6 +29,9 @@ mkdir -p "$SRC"
 chmod 700 "$SRC"
 rsync -rlt -F --exclude=.git "$DIR/" "$SRC/"
 
+SOPS_AGE_KEY="$(ssh-to-age -private-key -i "${CONFSYNC_SSH_KEY:-/etc/ssh/ssh_host_ed25519_key}")"
+export SOPS_AGE_KEY
+
 while IFS= read -r f; do
 	echo "confsync: decrypting ${f#"$SRC"/}"
 	sops -d "$f" >"${f/.enc./.}"
