@@ -1,0 +1,2 @@
+{{- $tmpl := file.Read "confsync/templates/reload-service.tmpl" -}}
+{{ tmpl.Inline "tmpl" $tmpl (dict "name" "traefik" "dir" "/opt/traefik") }}

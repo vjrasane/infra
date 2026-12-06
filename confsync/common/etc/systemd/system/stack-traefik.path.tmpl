@@ -1,0 +1,5 @@
+{{- $tmpl := file.Read "confsync/templates/stack-path.tmpl" -}}
+{{ tmpl.Inline "tmpl" $tmpl (dict
+     "name"  "traefik"
+     "unit"  "reload-traefik.service"
+     "watch" (slice "/opt/traefik/compose.yaml" "/opt/traefik/.env")) }}

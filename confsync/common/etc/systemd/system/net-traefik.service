@@ -1,0 +1,12 @@
+[Unit]
+Description=traefik network
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'docker network inspect traefik >/dev/null 2>&1 || docker network create traefik'
+
+[Install]
+WantedBy=multi-user.target

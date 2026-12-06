@@ -1,0 +1,10 @@
+[Unit]
+Description={{ .name }}
+After=docker.service net-traefik.service
+Wants=net-traefik.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory={{ .dir }}
+ExecStart=/usr/bin/docker compose up -d

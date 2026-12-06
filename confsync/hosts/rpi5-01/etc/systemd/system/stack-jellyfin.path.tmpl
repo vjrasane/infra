@@ -1,0 +1,5 @@
+{{- $tmpl := file.Read "confsync/templates/stack-path.tmpl" -}}
+{{ tmpl.Inline "tmpl" $tmpl (dict
+     "name"  "jellyfin"
+     "unit"  "reload-jellyfin.service"
+     "watch" (slice "/opt/jellyfin/compose.yaml")) }}

@@ -1,0 +1,11 @@
+[Unit]
+Description={{ .name }}
+
+[Path]
+{{- range .watch }}
+PathChanged={{ . }}
+{{- end }}
+Unit={{ .unit }}
+
+[Install]
+WantedBy=multi-user.target
