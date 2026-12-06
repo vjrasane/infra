@@ -3,7 +3,7 @@ Description=confsync pull timer
 
 [Timer]
 OnBootSec=2min
-OnUnitActiveSec=60min
+OnUnitActiveSec=10min
 Persistent=true
 
 [Install]
