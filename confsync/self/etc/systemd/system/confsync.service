@@ -1,9 +1,9 @@
 [Unit]
-Description=confsync pull
+Description=confsync 
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=oneshot
 EnvironmentFile=-/etc/confsync/env
-ExecStart=/bin/bash /usr/local/bin/confsync-pull
+ExecStart=/bin/bash /usr/local/bin/confsync

@@ -1,0 +1,2 @@
+{{- $tmpl := file.Read "confsync/templates/stack-service.tmpl" -}}
+{{ tmpl.Inline "tmpl" $tmpl (dict "name" "gatus" "dir" "/opt/gatus") }}

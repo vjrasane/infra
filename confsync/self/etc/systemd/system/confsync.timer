@@ -1,5 +1,5 @@
 [Unit]
-Description=confsync pull timer
+Description=confsync timer
 
 [Timer]
 OnBootSec=2min
