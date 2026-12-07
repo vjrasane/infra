@@ -2,4 +2,4 @@
 {{ tmpl.Inline "tmpl" $tmpl (dict
      "name"  "immich"
      "unit"  "reload-immich.service"
-     "watch" (slice "/opt/immich/compose.yaml")) }}
+     "watch" (coll.Slice "/opt/immich/compose.yaml")) }}
