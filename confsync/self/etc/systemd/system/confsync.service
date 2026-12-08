@@ -1,5 +1,5 @@
 [Unit]
-Description=confsync 
+Description=confsync
 After=network-online.target
 Wants=network-online.target
 

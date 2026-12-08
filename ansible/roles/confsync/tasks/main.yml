@@ -88,14 +88,14 @@
   ansible.builtin.systemd_service:
     daemon_reload: true
 
-- name: Run confsync apply
+- name: Run confsync
   become: true
-  ansible.builtin.command: systemctl start --no-block confsync-apply.service  # noqa: command-instead-of-module
+  ansible.builtin.command: systemctl start --no-block confsync.service  # noqa: command-instead-of-module
   changed_when: false
 
 - name: Enable confsync timer
   become: true
   ansible.builtin.systemd_service:
-    name: confsync-pull.timer
+    name: confsync.timer
     enabled: true
     state: started
