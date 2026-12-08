@@ -1,3 +1,3 @@
-self
-common
-hosts/rpi5-01
+confsync/self
+confsync/common
+confsync/hosts/rpi5-01
