@@ -101,7 +101,10 @@ done < <(comm -23 "$old" "$new") >"$prune"
 
 count="$(grep -c . "$prune" || true)"
 if [ "$count" -gt "$MAX_DELETE" ]; then
-	echo "confsync: refusing to delete $count files (max $MAX_DELETE). would delete: ${prune}" >&2
+	{
+		echo "confsync: refusing to delete $count files (max $MAX_DELETE); would delete:"
+		sed 's,^,  /,' "$prune"
+	} >&2
 	exit 1
 fi
 
